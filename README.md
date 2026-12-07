@@ -8,13 +8,22 @@ A Python ETL that consolidates purchase orders from **two distribution centers**
 
 > Built from a data-engineering take-home assignment I completed, then hardened for this portfolio. All data in this repository is **synthetic**, produced by a deterministic generator that reproduces the original problem.
 
-## The challenge
+## Overview
 
 - Each distribution center stores the same order entity in its own SQL table, with **inconsistent types**. One center keeps codes, quantities and dates as text, while the other uses numeric types and leaves `updated_at` NULL for some rows.
 - Monthly CSV files for March–December 2024 **re-deliver many of those orders with a newer state**, so one order can appear several times across sources.
 - Goal: one table with exactly one row per order (`id` + distribution center), keeping **the most recent version**, with lineage and data-quality checks.
 
-## How it works
+## Features
+
+- Extracts purchase orders from any SQLAlchemy-supported database (SQLite for the demo, optional SQL Server via `pyodbc`) and monthly CSV drops per distribution center.
+- Normalizes drifting schemas and types (`11944.0` → `"11944"`, text quantities → integers, mixed date formats → timestamps) without silently dropping malformed rows.
+- Quarantines rows without a usable key (missing `id` or unattributable distribution center) into `quarantined_purchase_orders` with reasons instead of aborting the load.
+- Deduplicates on `(id, distribution_center)` with a latest-wins rule (`updated_at`, falling back to `created_at` and deterministic delivery tie-breaking).
+- Supports atomic full-refresh loads (single-transaction `DELETE` + `INSERT`) and incremental watermark-based upserts with a configurable overlap window and stale-row guard.
+- Includes source profiling (`explore`), 9 post-load data-quality checks with PASS / WARN / FAIL reports (`validate`), and a deterministic synthetic data generator (`generate-data`).
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -41,13 +50,11 @@ flowchart LR
 
 More detail: [docs/architecture.md](docs/architecture.md) · How I'd scale it into a platform: [docs/design-notes.md](docs/design-notes.md)
 
-## Diagrams
-
 GitHub renders these Mermaid diagrams natively, and you can zoom and pan them.
 
 ### Data flow, with real volumes
 
-Numbers come from the default synthetic dataset (see [sample output](#quickstart)).
+Numbers come from the default synthetic dataset (see [sample output](#getting-started)).
 
 ```mermaid
 flowchart LR
@@ -146,7 +153,22 @@ Edge cases handled by the same rule:
 - **Keep bad rows, flag them**: type coercion never drops data silently, and rows that cannot be keyed are quarantined for review instead of failing the whole load. The validator reports both.
 - **Secrets only in the environment**: configuration comes from env vars or `.env`, and `.env.example` documents them.
 
-## Quickstart
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Language | Python 3.11+ (tested on 3.11–3.13) |
+| Data processing | pandas (`>=2.2`) |
+| Database abstraction | SQLAlchemy (`>=2.0`) |
+| Storage | SQLite (target warehouse and demo source); SQL Server via `pyodbc` (`>=5.1`, optional `[mssql]` extra) |
+| Configuration | `python-dotenv` (`>=1.0`) |
+| Testing | pytest (`>=8`), `pytest-cov` (`>=5`) |
+| Linting & formatting | Ruff (`>=0.6`) |
+| CI & security | GitHub Actions (matrix tests, CLI smoke run, gitleaks) |
+
+## Getting started
+
+Requires Python 3.11+.
 
 ```bash
 git clone https://github.com/benedetto597/multi-source-orders-etl.git
@@ -216,7 +238,7 @@ ruff check . && ruff format --check .
 
 The tests cover type normalization edge cases, dedup tie-breaking, quarantine of keyless rows, transactional rollback, upsert stats and the stale-row guard, incremental runs, CLI exit codes, and an end-to-end run on synthetic data. CI runs them on Python 3.11–3.13, together with a smoke run of the CLI and a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan.
 
-## Project layout
+## Project structure
 
 ```text
 src/orders_etl/
@@ -236,7 +258,7 @@ tests/           pytest suite
 docs/            architecture and design notes
 ```
 
-## What I'd do next
+## Roadmap
 
 - Add a CI job that runs against SQL Server in a container.
 - Schedule with Airflow/Prefect, with retries and alerting.
