@@ -3,6 +3,11 @@
 [![CI](https://github.com/benedetto597/multi-source-orders-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/benedetto597/multi-source-orders-etl/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Live demo](https://img.shields.io/badge/live-demo-2ea44f)](https://multi-source-orders-etl.pages.dev)
+
+🔗 **Live demo:** https://multi-source-orders-etl.pages.dev
+
+![Demo report showing run summary KPIs from synthetic data](docs/assets/demo.jpg)
 
 A Python ETL that consolidates purchase orders from **two distribution centers**. The orders arrive through **a legacy SQL database with schema drift** and **monthly CSV drops**, and the pipeline turns them into a single **deduplicated, validated** table. It supports both full-refresh and incremental (watermark + upsert) loads.
 
