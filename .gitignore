@@ -12,3 +12,4 @@ logs/
 .coverage
 coverage.xml
 .superpowers/
+site/

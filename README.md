@@ -213,6 +213,16 @@ Incremental run:
 ETL_MODE=incremental orders-etl run    # PowerShell: $env:ETL_MODE="incremental"; orders-etl run
 ```
 
+### Demo report
+
+Generate a self-contained static HTML report from a full run on synthetic data:
+
+```bash
+python -m orders_etl.demo --out site
+```
+
+Open `site/index.html` in a browser to inspect the run KPIs, pipeline stages, breakdowns, validation checks, and sample rows.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and adjust as needed:
@@ -254,6 +264,7 @@ src/orders_etl/
   pipeline.py    orchestration
   cli.py         `orders-etl` command
   synthetic.py   deterministic test-data generator
+  demo.py        static HTML demo report builder
 tests/           pytest suite
 docs/            architecture and design notes
 ```
