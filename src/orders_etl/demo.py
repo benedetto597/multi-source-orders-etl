@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import sqlite3
 import tempfile
@@ -10,6 +11,8 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
+from importlib.resources import files
 from pathlib import Path
 
 from orders_etl import pipeline, synthetic
@@ -126,35 +129,35 @@ def _render_kpis(ctx: _DemoContext) -> str:
         (
             "extracted",
             res.extracted,
-            "Extracted Rows",
+            "Extracted rows",
             f"SQL + {ctx.summary.csv_files} monthly CSVs",
             "accent",
         ),
         (
             "duplicates_removed",
             res.dedup.removed,
-            "Duplicates Removed",
+            "Duplicates removed",
             f"{dedup_pct:.1f}% superseded versions",
             "neutral",
         ),
         (
             "rows_in_target",
             res.load.total,
-            "Consolidated Rows",
+            "Consolidated rows",
             "Unique (id, dc) keys in target",
             "success",
         ),
         (
             "quarantined",
             res.quarantined,
-            "Quarantined Rows",
+            "Quarantined rows",
             f"{quar_pct:.2f}% isolated for review",
             "warn" if res.quarantined > 0 else "success",
         ),
         (
             "duplicate_keys",
             res.load.duplicate_keys,
-            "Duplicate Keys",
+            "Duplicate keys",
             "Primary-key integrity verified",
             "success" if res.load.duplicate_keys == 0 else "fail",
         ),
@@ -210,7 +213,7 @@ def _render_pipeline_steps(ctx: _DemoContext) -> str:
         (
             "6",
             "Validate",
-            f"{passed}P · {warns}W · {fails}F",
+            f"{passed} pass, {warns} warn, {fails} fail",
             f"{len(ctx.report.checks)} automated post-load data-quality checks",
         ),
     ]
@@ -360,7 +363,7 @@ def _render_quarantine_section(ctx: _DemoContext) -> str:
         '<div class="table-wrap">'
         "<table>"
         "<thead><tr>"
-        "<th>Reason</th><th>DC</th><th>Order Code</th><th>Product</th>"
+        "<th>Reason</th><th>DC</th><th>Order code</th><th>Product</th>"
         '<th>Status</th><th class="num-col">Req.</th><th class="num-col">Rec.</th>'
         "<th>Created At</th><th>Source</th>"
         "</tr></thead>"
@@ -370,630 +373,27 @@ def _render_quarantine_section(ctx: _DemoContext) -> str:
     )
 
 
-_CSS = """\
-:root {
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --surface-subtle: #f1f5f9;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --accent: #2563eb;
-  --accent-soft: #eff6ff;
-  --accent-border: #bfdbfe;
-  --pass-bg: #dcfce7;
-  --pass-fg: #166534;
-  --warn-bg: #fef3c7;
-  --warn-fg: #92400e;
-  --fail-bg: #fee2e2;
-  --fail-fg: #991b1b;
-  --bar-track: #e2e8f0;
-  --bar-accent: #2563eb;
-  --bar-teal: #0d9488;
-  --bar-indigo: #4f46e5;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
-  --radius: 12px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-subtle: #1e293b;
-    --border: #1f2937;
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --accent: #60a5fa;
-    --accent-soft: rgba(59, 130, 246, 0.14);
-    --accent-border: rgba(96, 165, 250, 0.35);
-    --pass-bg: rgba(34, 197, 94, 0.18);
-    --pass-fg: #86efac;
-    --warn-bg: rgba(245, 158, 11, 0.18);
-    --warn-fg: #fcd34d;
-    --fail-bg: rgba(239, 68, 68, 0.18);
-    --fail-fg: #fca5a5;
-    --bar-track: #1e293b;
-    --bar-accent: #60a5fa;
-    --bar-teal: #2dd4bf;
-    --bar-indigo: #818cf8;
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  }
-}
-
-*, *::before, *::after {
-  box-sizing: border-box;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-
-a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-a:hover {
-  text-decoration: underline;
-}
-
-.page {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: clamp(1rem, 3vw, 2.25rem) clamp(0.875rem, 2.5vw, 1.5rem) 3rem;
-}
-
-/* Header */
-.hero {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: clamp(1.25rem, 3vw, 2rem);
-  box-shadow: var(--shadow);
-  margin-bottom: 1.5rem;
-}
-
-.hero-top {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
-}
-
-.eyebrow {
-  display: inline-block;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 0.35rem;
-}
-
-h1 {
-  margin: 0;
-  font-size: clamp(1.45rem, 3.2vw, 2rem);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-h2 {
-  margin: 0 0 0.85rem;
-  font-size: 1.15rem;
-  letter-spacing: -0.01em;
-}
-
-h3 {
-  margin: 0;
-  font-size: 0.98rem;
-}
-
-.hero-lead {
-  margin: 0.5rem 0 1rem;
-  color: var(--text-muted);
-  max-width: 72ch;
-  font-size: 0.96rem;
-}
-
-.repo-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.5rem 0.9rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  color: var(--text);
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.repo-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  font-size: 0.875rem;
-}
-
-.notice strong {
-  color: var(--text);
-}
-
-.meta-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.meta-chip {
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Sections & Cards */
-section {
-  margin-bottom: 1.75rem;
-}
-
-.section-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.85rem;
-}
-
-.section-head h2 {
-  margin: 0;
-}
-
-.section-sub {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: clamp(1rem, 2.5vw, 1.35rem);
-  box-shadow: var(--shadow);
-  min-width: 0;
-}
-
-.card-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.35rem;
-  margin-bottom: 0.9rem;
-}
-
-.card-sub {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-/* Problem Summary */
-.problem-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-  gap: 0.85rem;
-}
-
-.problem-item {
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.9rem 1rem;
-}
-
-.problem-item h3 {
-  font-size: 0.9rem;
-  margin-bottom: 0.35rem;
-}
-
-.problem-item p {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
-/* KPI Grid */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
-  gap: 0.85rem;
-}
-
-.kpi-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem 1.1rem;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.kpi-accent { border-top-color: var(--accent); }
-.kpi-success { border-top-color: #16a34a; }
-.kpi-warn { border-top-color: #d97706; }
-.kpi-fail { border-top-color: #dc2626; }
-.kpi-neutral { border-top-color: #64748b; }
-
-.kpi-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-}
-
-.kpi-value {
-  font-size: clamp(1.45rem, 3vw, 1.85rem);
-  font-weight: 700;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-note {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-/* Pipeline Steps */
-.pipeline-flow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0.65rem;
-}
-
-.step-card {
-  flex: 1 1 140px;
-  min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.85rem;
-  box-shadow: var(--shadow);
-}
-
-.step-head {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 0.4rem;
-}
-
-.step-num {
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 0.75rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.step-metric {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  margin-bottom: 0.25rem;
-}
-
-.step-desc {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  line-height: 1.4;
-}
-
-.step-arrow {
-  display: none;
-  align-items: center;
-  color: var(--text-muted);
-  font-weight: 700;
-  font-size: 1rem;
-  user-select: none;
-}
-
-@media (min-width: 980px) {
-  .pipeline-flow {
-    flex-wrap: nowrap;
-    gap: 0.4rem;
-  }
-  .step-arrow {
-    display: flex;
-  }
-}
-
-/* Charts */
-.charts-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
-  gap: 1rem;
-}
-
-.bar-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-}
-
-.bar-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.84rem;
-  margin-bottom: 0.25rem;
-}
-
-.bar-label {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.bar-stat {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.bar-pct {
-  color: var(--text-muted);
-  font-weight: 400;
-  font-size: 0.78rem;
-}
-
-.bar-track {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--bar-track);
-  overflow: hidden;
-}
-
-.bar-svg {
-  display: block;
-  width: 100%;
-  height: 8px;
-}
-
-.bar-accent { fill: var(--bar-accent); }
-.bar-teal { fill: var(--bar-teal); }
-.bar-indigo { fill: var(--bar-indigo); }
-
-/* Badges & Tags */
-.badge, .pill, .tag {
-  display: inline-block;
-  font-size: 0.74rem;
-  font-weight: 700;
-  padding: 0.16rem 0.52rem;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.badge-pass { background: var(--pass-bg); color: var(--pass-fg); }
-.badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
-.badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
-.badge-neutral { background: var(--surface-subtle); color: var(--text-muted); }
-
-.pill-closed { background: var(--pass-bg); color: var(--pass-fg); }
-.pill-cancelled { background: var(--fail-bg); color: var(--fail-fg); }
-.pill-progress, .pill-warn { background: var(--warn-bg); color: var(--warn-fg); }
-.pill-info { background: var(--accent-soft); color: var(--accent); }
-.pill-neutral { background: var(--surface-subtle); color: var(--text-muted); }
-
-.tag {
-  background: var(--surface-subtle);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-.tag-source {
-  color: var(--text-muted);
-}
-
-/* Validation Summary */
-.verdict-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.verdict-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  font-size: 0.84rem;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Tables */
-.table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.84rem;
-}
-
-th, td {
-  padding: 0.6rem 0.7rem;
-  text-align: left;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
-
-th {
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  background: var(--surface-subtle);
-  white-space: nowrap;
-}
-
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.num-col {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
-.check-name {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.check-detail {
-  color: var(--text-muted);
-  min-width: 180px;
-}
-
-.qty-over {
-  color: var(--warn-fg);
-  font-weight: 700;
-}
-
-/* Quarantine */
-.reason-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-bottom: 1rem;
-}
-
-.reason-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.75rem;
-  border-radius: 8px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  font-size: 0.84rem;
-}
-
-.reason-name {
-  font-weight: 600;
-}
-
-.reason-count {
-  font-weight: 700;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.78rem;
-}
-
-.empty-state {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.88rem;
-}
-
-/* Footer */
-footer {
-  margin-top: 2rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  font-size: 0.82rem;
-  color: var(--text-muted);
-}
-
-footer a {
-  overflow-wrap: anywhere;
-}
-
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.82em;
-  background: var(--surface-subtle);
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-}
-"""
+_FONT_REF = 'url("fonts/instrument-sans-latin.woff2")'
+
+
+@cache
+def _page_css() -> str:
+    """Shared demo-kit CSS (font inlined as a data URI) followed by this report's own styles."""
+    kit = files("orders_etl") / "kit"
+    font = base64.b64encode((kit / "fonts" / "instrument-sans-latin.woff2").read_bytes()).decode()
+    base = (kit / "demo-kit.css").read_text(encoding="utf-8")
+    base = base.replace(_FONT_REF, f"url(data:font/woff2;base64,{font})")
+    return base + "\n" + (kit / "orders.css").read_text(encoding="utf-8")
 
 
 def _render_html(ctx: _DemoContext) -> str:
     report = ctx.report
     if not report.ok:
-        verdict_label, verdict_cls = "FAILED", "badge-fail"
+        verdict_label, verdict_cls = "Failed", "badge-fail"
     elif report.count("WARN"):
-        verdict_label, verdict_cls = "PASSED WITH WARNINGS", "badge-warn"
+        verdict_label, verdict_cls = "Passed with warnings", "badge-warn"
     else:
-        verdict_label, verdict_cls = "PASSED", "badge-pass"
+        verdict_label, verdict_cls = "Passed", "badge-pass"
 
     dc_rows = sorted(ctx.result.load.by_dc.items(), key=lambda kv: kv[0])
     source_rows = sorted(ctx.result.load.by_source.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -1001,9 +401,9 @@ def _render_html(ctx: _DemoContext) -> str:
 
     charts_html = "\n".join(
         [
-            _render_bar_chart("By Distribution Center", "Target rows per DC", dc_rows, "accent"),
-            _render_bar_chart("By Winning Source", "Latest-wins lineage", source_rows, "teal"),
-            _render_bar_chart("By Order Status", "Consolidated states", status_rows, "indigo"),
+            _render_bar_chart("By distribution center", "Target rows per DC", dc_rows, "accent"),
+            _render_bar_chart("By winning source", "Latest-wins lineage", source_rows, "teal"),
+            _render_bar_chart("By order status", "Consolidated states", status_rows, "indigo"),
         ]
     )
 
@@ -1020,47 +420,55 @@ def _render_html(ctx: _DemoContext) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>Multi-Source Orders ETL — Static Demo Report</title>
+  <title>Multi-source orders ETL: demo report</title>
   <style>
-{_CSS}
+{_page_css()}
   </style>
 </head>
 <body>
-  <div class="page">
-    <header class="hero">
-      <div class="hero-top">
-        <div>
-          <span class="eyebrow">ETL Pipeline Output</span>
-          <h1>Multi-Source Orders ETL</h1>
-        </div>
-        <a class="repo-btn" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">
-          View source on GitHub ↗
-        </a>
+  <header class="dk-plate">
+    <div class="dk-wrap">
+      <div class="dk-plate__top">
+        <a class="dk-plate__owner" href="https://github.com/benedetto597">
+          Edgar Benedetto’s portfolio</a>
+        <a class="dk-plate__source" href="{REPO_URL}" rel="noopener noreferrer">
+          View source on GitHub</a>
       </div>
-      <p class="hero-lead">
-        Consolidates purchase orders from two distribution centers arriving through a legacy SQL
-        database with schema drift and monthly CSV drops into a single deduplicated, validated
-        warehouse table.
-      </p>
-      <div class="notice" role="note">
+      <div class="dk-plate__grid">
         <div>
-          <strong>Synthetic data notice:</strong> Every metric and row below is produced by
-          running the real pipeline on deterministic <strong>synthetic data</strong>
-          (seed <code>{ctx.seed}</code>, <code>{_fmt_int(ctx.orders_per_dc)}</code> SQL orders per
-          center).
+          <h1 class="dk-plate__name">Multi-source orders ETL</h1>
+          <p class="dk-plate__summary">
+            Consolidates purchase orders from two distribution centers, arriving through a legacy
+            SQL database with schema drift and monthly CSV drops, into one deduplicated, validated
+            warehouse table.
+          </p>
         </div>
-        <div class="meta-chips">
-          <span class="meta-chip">mode: {_e(ctx.result.mode)}</span>
-          <span class="meta-chip">SQL: {_fmt_int(sql_total)}</span>
-          <span class="meta-chip">CSVs: {_fmt_int(csv_total)} ({ctx.summary.csv_files} files)</span>
-        </div>
+        <dl class="dk-plate__specs">
+          <dt>Stack</dt>
+          <dd class="dk-chips">
+            <span class="dk-chip">Python</span><span class="dk-chip">pandas</span>
+            <span class="dk-chip">SQLAlchemy</span><span class="dk-chip">SQLite</span>
+          </dd>
+          <dt>Data</dt>
+          <dd role="note">Synthetic data: every number below comes from running the real pipeline on
+            deterministic synthetic data (seed <code>{ctx.seed}</code>,
+            {_fmt_int(ctx.orders_per_dc)} SQL orders per center).</dd>
+          <dt>Run</dt>
+          <dd class="dk-chips">
+            <span class="dk-chip">mode {_e(ctx.result.mode)}</span>
+            <span class="dk-chip">{_fmt_int(sql_total)} SQL rows</span>
+            <span class="dk-chip">
+              {_fmt_int(csv_total)} CSV rows in {ctx.summary.csv_files} files</span>
+          </dd>
+        </dl>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <main>
+    <main class="dk-wrap">
       <section aria-labelledby="kpi-heading">
         <div class="section-head">
-          <h2 id="kpi-heading">Run Summary</h2>
+          <h2 id="kpi-heading">Run summary</h2>
           <span class="section-sub">
             End-to-end volumes across extract, dedup, quarantine, and load
           </span>
@@ -1072,13 +480,13 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="problem-heading">
         <div class="section-head">
-          <h2 id="problem-heading">The Problem Solved</h2>
+          <h2 id="problem-heading">The problem</h2>
           <span class="section-sub">Why raw sources cannot be unioned directly</span>
         </div>
         <div class="card">
           <div class="problem-grid">
             <div class="problem-item">
-              <h3>Schema &amp; Type Drift</h3>
+              <h3>Schema and type drift</h3>
               <p>
                 <code>dc_1</code> stores order codes, product codes, quantities, and dates as
                 text/floats, while <code>dc_2</code> uses numeric columns with nullable
@@ -1086,14 +494,14 @@ def _render_html(ctx: _DemoContext) -> str:
               </p>
             </div>
             <div class="problem-item">
-              <h3>Overlapping Re-Deliveries</h3>
+              <h3>Overlapping re-deliveries</h3>
               <p>
                 Monthly CSV drops re-deliver earlier SQL orders with newer statuses. Business keys
                 are composite <code>(id, distribution_center)</code> and resolved with latest-wins.
               </p>
             </div>
             <div class="problem-item">
-              <h3>Non-Destructive Quality Guards</h3>
+              <h3>Non-destructive quality guards</h3>
               <p>
                 Records missing a usable key are isolated into
                 <code>quarantined_purchase_orders</code> instead of aborting the batch, while
@@ -1106,7 +514,7 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="pipeline-heading">
         <div class="section-head">
-          <h2 id="pipeline-heading">Pipeline Stages</h2>
+          <h2 id="pipeline-heading">Pipeline stages</h2>
           <span class="section-sub">Actual row flow through each stage of this run</span>
         </div>
         <div class="pipeline-flow">
@@ -1116,7 +524,7 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="charts-heading">
         <div class="section-head">
-          <h2 id="charts-heading">Target Table Breakdown</h2>
+          <h2 id="charts-heading">Target table breakdown</h2>
           <span class="section-sub">
             Distribution of {_fmt_int(ctx.result.load.total)} consolidated rows
           </span>
@@ -1128,7 +536,7 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="validation-heading">
         <div class="section-head">
-          <h2 id="validation-heading">Data-Quality Validation</h2>
+          <h2 id="validation-heading">Data-quality validation</h2>
           <span class="section-sub">
             Post-load verification against <code>{TARGET_TABLE}</code>
           </span>
@@ -1163,7 +571,7 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="sample-heading">
         <div class="section-head">
-          <h2 id="sample-heading">Sample Consolidated Rows</h2>
+          <h2 id="sample-heading">Sample consolidated rows</h2>
           <span class="section-sub">
             First {len(ctx.sample_orders)} rows ordered by <code>(id, distribution_center)</code>
           </span>
@@ -1175,13 +583,13 @@ def _render_html(ctx: _DemoContext) -> str:
                 <tr>
                   <th>ID</th>
                   <th>DC</th>
-                  <th>Order Code</th>
+                  <th>Order code</th>
                   <th>Product</th>
                   <th>Status</th>
-                  <th class="num-col">Req. Qty</th>
-                  <th class="num-col">Rec. Qty</th>
+                  <th class="num-col">Req. qty</th>
+                  <th class="num-col">Rec. qty</th>
                   <th class="num-col">Total</th>
-                  <th>Updated At</th>
+                  <th>Updated at</th>
                   <th>Source</th>
                 </tr>
               </thead>
@@ -1195,7 +603,7 @@ def _render_html(ctx: _DemoContext) -> str:
 
       <section aria-labelledby="quarantine-heading">
         <div class="section-head">
-          <h2 id="quarantine-heading">Quarantine Review</h2>
+          <h2 id="quarantine-heading">Quarantine review</h2>
           <span class="section-sub">
             Rows routed to <code>{QUARANTINE_TABLE}</code> for inspection
           </span>
@@ -1206,14 +614,13 @@ def _render_html(ctx: _DemoContext) -> str:
       </section>
     </main>
 
-    <footer>
-      <span>
-        Built deterministically from synthetic data via
-        <code>python -m orders_etl.demo --out site</code>.
-      </span>
-      <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">{REPO_URL}</a>
-    </footer>
-  </div>
+  <footer class="dk-footer">
+    <div class="dk-wrap">
+      <span>Built deterministically from synthetic data with
+        <code>python -m orders_etl.demo --out site</code>.</span>
+      <a href="{REPO_URL}" rel="noopener noreferrer">Source on GitHub</a>
+    </div>
+  </footer>
 </body>
 </html>
 """

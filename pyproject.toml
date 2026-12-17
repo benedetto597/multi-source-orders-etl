@@ -26,6 +26,9 @@ orders-etl = "orders_etl.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+orders_etl = ["kit/*.css", "kit/fonts/*.woff2"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

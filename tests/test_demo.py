@@ -82,3 +82,9 @@ def test_module_is_runnable(tmp_path):
         check=True,
     )
     assert (tmp_path / "index.html").stat().st_size > 2000
+
+
+def test_demo_uses_shared_kit(page):
+    assert "data:font/woff2;base64," in page
+    assert 'class="dk-plate"' in page
+    assert "fonts/instrument-sans-latin.woff2" not in page
