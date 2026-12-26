@@ -88,3 +88,8 @@ def test_demo_uses_shared_kit(page):
     assert "data:font/woff2;base64," in page
     assert 'class="dk-plate"' in page
     assert "fonts/instrument-sans-latin.woff2" not in page
+
+
+def test_ships_the_font_license(tmp_path):
+    build_demo(tmp_path, orders_per_dc=200)
+    assert "SIL Open Font License" in (tmp_path / "OFL.txt").read_text(encoding="utf-8")

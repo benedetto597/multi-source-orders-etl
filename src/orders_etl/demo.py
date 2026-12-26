@@ -666,6 +666,9 @@ def build_demo(out_dir: Path, orders_per_dc: int = 3000, seed: int = 42) -> Path
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "index.html"
     out_path.write_text(_render_html(ctx), encoding="utf-8", newline="\n")
+    # The page embeds Instrument Sans, so its license travels with the deploy folder.
+    license_text = (files("orders_etl") / "kit" / "fonts" / "OFL.txt").read_text(encoding="utf-8")
+    (out_dir / "OFL.txt").write_text(license_text, encoding="utf-8", newline="\n")
     return out_path
 
 
