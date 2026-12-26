@@ -13,3 +13,4 @@ logs/
 coverage.xml
 .superpowers/
 site/
+.wrangler/
