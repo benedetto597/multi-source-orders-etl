@@ -1,6 +1,7 @@
 # multi-source-orders-etl
 
 [![CI](https://github.com/benedetto597/multi-source-orders-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/benedetto597/multi-source-orders-etl/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbenedetto597%2Fmulti-source-orders-etl%2Fbadges%2Fcoverage.json)](https://github.com/benedetto597/multi-source-orders-etl/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Live demo](https://img.shields.io/badge/live-demo-2ea44f)](https://multi-source-orders-etl.pages.dev)
@@ -226,7 +227,7 @@ Generate a self-contained static HTML report from a full run on synthetic data:
 python -m orders_etl.demo --out site
 ```
 
-Open `site/index.html` in a browser to inspect the run KPIs, pipeline stages, breakdowns, validation checks, and sample rows.
+Open `site/index.html` in a browser to inspect the run KPIs, pipeline stages, breakdowns, validation checks, and sample rows. The build also writes `OFL.txt`, the license of the embedded Instrument Sans font.
 
 ## Configuration
 
@@ -247,11 +248,11 @@ To read from SQL Server, install the extra with `pip install -e ".[mssql]"`, ins
 ## Testing
 
 ```bash
-pytest --cov=orders_etl     # 73 tests, ~98% coverage
+pytest --cov=orders_etl
 ruff check . && ruff format --check .
 ```
 
-The tests cover type normalization edge cases, dedup tie-breaking, quarantine of keyless rows, transactional rollback, upsert stats and the stale-row guard, incremental runs, CLI exit codes, and an end-to-end run on synthetic data. CI runs them on Python 3.11–3.13, together with a smoke run of the CLI and a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan.
+The tests cover type normalization edge cases, dedup tie-breaking, quarantine of keyless rows, transactional rollback, upsert stats and the stale-row guard, incremental runs, CLI exit codes, and an end-to-end run on synthetic data. CI runs them on Python 3.11–3.13, together with a smoke run of the CLI and a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan. On every push to `main`, CI measures coverage and publishes it to the `badges` branch, which feeds the coverage badge above.
 
 ## Project structure
 
