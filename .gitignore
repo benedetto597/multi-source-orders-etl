@@ -13,4 +13,8 @@ logs/
 coverage.xml
 .superpowers/
 site/
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+*.duckdb
 .wrangler/

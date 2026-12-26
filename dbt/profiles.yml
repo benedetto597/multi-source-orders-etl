@@ -1,0 +1,18 @@
+# No secrets here: a local DuckDB file and the synthetic sources written by `orders-etl`.
+# Default paths are relative to the directory dbt runs from (the repo root).
+orders_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ORDERS_DUCKDB_PATH', 'data/warehouse.duckdb') }}"
+      threads: 1
+      extensions: [sqlite]
+      attach:
+        - path: "{{ env_var('ORDERS_SOURCE_DB', 'data/source/legacy_source.db') }}"
+          alias: legacy
+          type: sqlite
+          read_only: true
+      settings:
+        # The legacy columns drift in type, so read them all as text and cast in SQL.
+        sqlite_all_varchar: true

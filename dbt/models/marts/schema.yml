@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: consolidated_purchase_orders
+    description: One row per order and distribution center, keeping the most recent version.
+    columns:
+      - name: id
+        description: Order id; unique only within a distribution center.
+        data_tests: [not_null]
+      - name: distribution_center
+        description: dc_1 or dc_2.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [dc_1, dc_2]
+      - name: source
+        description: Delivery that won (sql_dc_1, sql_dc_2 or csv).
+        data_tests: [not_null]
+  - name: quarantined_purchase_orders
+    description: Deliveries without a usable business key, with the reason.

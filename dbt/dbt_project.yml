@@ -1,0 +1,13 @@
+name: orders_dbt
+version: "1.0.0"
+profile: orders_dbt
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  orders_dbt:
+    +materialized: table

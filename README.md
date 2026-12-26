@@ -28,6 +28,7 @@ A Python ETL that consolidates purchase orders from **two distribution centers**
 - Deduplicates on `(id, distribution_center)` with a latest-wins rule (`updated_at`, falling back to `created_at` and deterministic delivery tie-breaking).
 - Supports atomic full-refresh loads (single-transaction `DELETE` + `INSERT`) and incremental watermark-based upserts with a configurable overlap window and stale-row guard.
 - Includes source profiling (`explore`), 9 post-load data-quality checks with PASS / WARN / FAIL reports (`validate`), and a deterministic synthetic data generator (`generate-data`).
+- Ships a [dbt + DuckDB variant](#dbt--duckdb-variant) of the same transformations, tested row by row against the pandas pipeline.
 
 ## Architecture
 
@@ -168,6 +169,7 @@ Edge cases handled by the same rule:
 | Database abstraction | SQLAlchemy (`>=2.0`) |
 | Storage | SQLite (target warehouse and demo source); SQL Server via `pyodbc` (`>=5.1`, optional `[mssql]` extra) |
 | Configuration | `python-dotenv` (`>=1.0`) |
+| SQL transformations (variant) | dbt Core (`>=1.11,<2`) with `dbt-duckdb`, optional `[dbt]` extra |
 | Testing | pytest (`>=8`), `pytest-cov` (`>=5`) |
 | Linting & formatting | Ruff (`>=0.6`) |
 | CI & security | GitHub Actions (matrix tests, CLI smoke run, gitleaks) |
@@ -229,6 +231,33 @@ python -m orders_etl.demo --out site
 
 Open `site/index.html` in a browser to inspect the run KPIs, pipeline stages, breakdowns, validation checks, and sample rows. The build also writes `OFL.txt`, the license of the embedded Instrument Sans font.
 
+## dbt + DuckDB variant
+
+The same consolidation written as SQL models, for an ELT-style warehouse. [`dbt/`](dbt/) reads the legacy SQLite tables and the monthly CSVs directly with DuckDB and builds `consolidated_purchase_orders` and `quarantined_purchase_orders`.
+
+```bash
+pip install -e ".[dbt]"
+orders-etl generate-data
+dbt build --project-dir dbt --profiles-dir dbt    # run from the repo root
+```
+
+```mermaid
+flowchart LR
+    S[(legacy SQLite<br/>source)] --> A[stg_sql_orders]
+    C[/monthly CSVs/] --> B[stg_csv_orders]
+    A & B --> I[int_orders_typed<br/>casts + quarantine reason]
+    I --> M[(consolidated_purchase_orders<br/>latest wins)]
+    I --> Q[(quarantined_purchase_orders)]
+```
+
+The data-quality checks become dbt tests with the same severities: broken invariants (duplicate keys, critical nulls, unknown center, negative values) fail the build, and suspicious data only warns. On the default dataset it ends with:
+
+```text
+Done. PASS=15 WARN=2 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=17
+```
+
+[`tests/test_dbt_parity.py`](tests/test_dbt_parity.py) runs both implementations on the same sources, including tie-breaking and missing-value edge cases, and requires identical rows. CI runs it on pull requests and on pushes to `main`. The variant covers the full refresh only; incremental loads stay in the Python pipeline. The first run downloads DuckDB's SQLite extension, and the database is written to `data/warehouse.duckdb`.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and adjust as needed:
@@ -252,7 +281,7 @@ pytest --cov=orders_etl
 ruff check . && ruff format --check .
 ```
 
-The tests cover type normalization edge cases, dedup tie-breaking, quarantine of keyless rows, transactional rollback, upsert stats and the stale-row guard, incremental runs, CLI exit codes, and an end-to-end run on synthetic data. CI runs them on Python 3.11–3.13, together with a smoke run of the CLI and a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan. On every push to `main`, CI measures coverage and publishes it to the `badges` branch, which feeds the coverage badge above.
+The tests cover type normalization edge cases, dedup tie-breaking, quarantine of keyless rows, transactional rollback, upsert stats and the stale-row guard, incremental runs, CLI exit codes, and an end-to-end run on synthetic data. The dbt parity tests are skipped unless the `dbt` extra is installed. CI runs the suite on Python 3.11–3.13, together with a smoke run of the CLI and a [gitleaks](https://github.com/gitleaks/gitleaks) secret scan. On every push to `main`, CI measures coverage and publishes it to the `badges` branch, which feeds the coverage badge above.
 
 ## Project structure
 
@@ -271,6 +300,7 @@ src/orders_etl/
   cli.py         `orders-etl` command
   synthetic.py   deterministic test-data generator
   demo/          static HTML demo report builder
+dbt/             dbt + DuckDB variant of the transformations
 tests/           pytest suite
 docs/            architecture and design notes
 ```

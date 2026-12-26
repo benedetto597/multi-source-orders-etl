@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  - name: legacy
+    description: Legacy SQL database, one purchase-order table per distribution center.
+    database: legacy
+    schema: main
+    tables:
+      - name: purchase_orders_dc_1
+        description: Mostly text and float columns.
+      - name: purchase_orders_dc_2
+        description: Numeric columns; updated_at may be null.
