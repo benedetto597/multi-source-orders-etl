@@ -270,7 +270,7 @@ src/orders_etl/
   pipeline.py    orchestration
   cli.py         `orders-etl` command
   synthetic.py   deterministic test-data generator
-  demo.py        static HTML demo report builder
+  demo/          static HTML demo report builder
 tests/           pytest suite
 docs/            architecture and design notes
 ```

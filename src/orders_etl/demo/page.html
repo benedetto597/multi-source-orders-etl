@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Multi-source orders ETL: demo report</title>
+  <style>
+$css
+  </style>
+</head>
+<body>
+  <header class="dk-plate">
+    <div class="dk-wrap">
+      <div class="dk-plate__top">
+        <a class="dk-plate__owner" href="https://github.com/benedetto597">
+          Edgar Benedetto’s portfolio</a>
+        <a class="dk-plate__source" href="$repo_url" rel="noopener noreferrer">
+          View source on GitHub</a>
+      </div>
+      <div class="dk-plate__grid">
+        <div>
+          <h1 class="dk-plate__name">Multi-source orders ETL</h1>
+          <p class="dk-plate__summary">
+            Consolidates purchase orders from two distribution centers, arriving through a legacy
+            SQL database with schema drift and monthly CSV drops, into one deduplicated, validated
+            warehouse table.
+          </p>
+        </div>
+        <dl class="dk-plate__specs">
+          <dt>Stack</dt>
+          <dd class="dk-chips">
+            <span class="dk-chip">Python</span><span class="dk-chip">pandas</span>
+            <span class="dk-chip">SQLAlchemy</span><span class="dk-chip">SQLite</span>
+          </dd>
+          <dt>Data</dt>
+          <dd role="note">Synthetic data: every number below comes from running the real pipeline on
+            deterministic synthetic data (seed <code>$seed</code>,
+            $orders_per_dc SQL orders per center).</dd>
+          <dt>Run</dt>
+          <dd class="dk-chips">
+            <span class="dk-chip">mode $mode</span>
+            <span class="dk-chip">$sql_total SQL rows</span>
+            <span class="dk-chip">
+              $csv_total CSV rows in $csv_files files</span>
+          </dd>
+        </dl>
+      </div>
+    </div>
+  </header>
+
+    <main class="dk-wrap">
+      <section aria-labelledby="kpi-heading">
+        <div class="section-head">
+          <h2 id="kpi-heading">Run summary</h2>
+          <span class="section-sub">
+            End-to-end volumes across extract, dedup, quarantine, and load
+          </span>
+        </div>
+        <div class="kpi-grid">
+          $kpis
+        </div>
+      </section>
+
+      <section aria-labelledby="problem-heading">
+        <div class="section-head">
+          <h2 id="problem-heading">The problem</h2>
+          <span class="section-sub">Why raw sources cannot be unioned directly</span>
+        </div>
+        <div class="card">
+          <div class="problem-grid">
+            <div class="problem-item">
+              <h3>Schema and type drift</h3>
+              <p>
+                <code>dc_1</code> stores order codes, product codes, quantities, and dates as
+                text/floats, while <code>dc_2</code> uses numeric columns with nullable
+                <code>updated_at</code>.
+              </p>
+            </div>
+            <div class="problem-item">
+              <h3>Overlapping re-deliveries</h3>
+              <p>
+                Monthly CSV drops re-deliver earlier SQL orders with newer statuses. Business keys
+                are composite <code>(id, distribution_center)</code> and resolved with latest-wins.
+              </p>
+            </div>
+            <div class="problem-item">
+              <h3>Non-destructive quality guards</h3>
+              <p>
+                Records missing a usable key are isolated into
+                <code>quarantined_purchase_orders</code> instead of aborting the batch, while
+                over-deliveries are preserved and flagged.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="pipeline-heading">
+        <div class="section-head">
+          <h2 id="pipeline-heading">Pipeline stages</h2>
+          <span class="section-sub">Actual row flow through each stage of this run</span>
+        </div>
+        <div class="pipeline-flow">
+          $pipeline_steps
+        </div>
+      </section>
+
+      <section aria-labelledby="charts-heading">
+        <div class="section-head">
+          <h2 id="charts-heading">Target table breakdown</h2>
+          <span class="section-sub">
+            Distribution of $target_total consolidated rows
+          </span>
+        </div>
+        <div class="charts-grid">
+          $charts
+        </div>
+      </section>
+
+      <section aria-labelledby="validation-heading">
+        <div class="section-head">
+          <h2 id="validation-heading">Data-quality validation</h2>
+          <span class="section-sub">
+            Post-load verification against <code>$target_table</code>
+          </span>
+        </div>
+        <div class="card">
+          <div class="verdict-bar">
+            <span class="badge $verdict_cls">$verdict_label</span>
+            <div class="verdict-counts">
+              <span><strong>$total_checks</strong> checks</span>
+              <span><strong>$passed_checks</strong> passed</span>
+              <span><strong>$warn_checks</strong> warnings</span>
+              <span><strong>$fail_checks</strong> failed</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="num-col">#</th>
+                  <th>Check</th>
+                  <th>Status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                $validation_rows
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="sample-heading">
+        <div class="section-head">
+          <h2 id="sample-heading">Sample consolidated rows</h2>
+          <span class="section-sub">
+            First $sample_orders_count rows ordered by <code>(id, distribution_center)</code>
+          </span>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>DC</th>
+                  <th>Order code</th>
+                  <th>Product</th>
+                  <th>Status</th>
+                  <th class="num-col">Req. qty</th>
+                  <th class="num-col">Rec. qty</th>
+                  <th class="num-col">Total</th>
+                  <th>Updated at</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                $sample_orders
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="quarantine-heading">
+        <div class="section-head">
+          <h2 id="quarantine-heading">Quarantine review</h2>
+          <span class="section-sub">
+            Rows routed to <code>$quarantine_table</code> for inspection
+          </span>
+        </div>
+        <div class="card">
+          $quarantine_section
+        </div>
+      </section>
+    </main>
+
+  <footer class="dk-footer">
+    <div class="dk-wrap">
+      <span>Built deterministically from synthetic data with
+        <code>python -m orders_etl.demo --out site</code>.</span>
+      <a href="$repo_url" rel="noopener noreferrer">Source on GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

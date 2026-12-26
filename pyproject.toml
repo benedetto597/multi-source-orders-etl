@@ -27,7 +27,7 @@ orders-etl = "orders_etl.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-orders_etl = ["kit/*.css", "kit/fonts/*.woff2", "kit/fonts/*.txt"]
+orders_etl = ["kit/*.css", "kit/fonts/*.woff2", "kit/fonts/*.txt", "demo/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
